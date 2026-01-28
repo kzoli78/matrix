@@ -479,27 +479,61 @@ Matrix<T> TransposeMatrix(const Matrix<T>& mat) {
     return result;
 }
 
-// Determinant (recursive Laplace expansion)
+// Determinant (recursive LU)
 template<typename T>
 T Determinant(const Matrix<T>& mat) {
     if (mat.rows() != mat.cols()) {
         throw std::runtime_error("Determinant requires square matrix.");
     }
+
     size_t n = mat.rows();
+    if (n == 0) return T{1};
+    if (n == 1) return mat(0, 0);
 
-    if (n == 1) return mat(0,0);
-    if (n == 2) return mat(0,0)*mat(1,1) - mat(0,1)*mat(1,0);
+    // Másolatot készítünk, mert az LU felbontás módosítja az értékeket
+    Matrix<T> temp = mat;
+    T det = 1;
+    int pivot_count = 0;
 
-    T det{};
-    for (size_t c = 0; c < n; ++c) {
-        auto minor = mat.MinorMatrix(0, c);
-        T sign = (c % 2 == 0) ? 1 : -1;
-        det += sign * mat(0, c) * Determinant(minor);
+    for (size_t i = 0; i < n; ++i) {
+        // Főelemkiválasztás (pivoting) a stabilitásért
+        size_t pivot = i;
+        for (size_t j = i + 1; j < n; ++j) {
+            if (std::abs(temp(j, i)) > std::abs(temp(pivot, i))) {
+                pivot = j;
+            }
+        }
+
+        // Ha a főelem 0, a mátrix szinguláris
+        if (std::abs(temp(pivot, i)) < 1e-9) {
+            return T{0};
+        }
+
+        // Sorcsere, ha szükséges
+        if (pivot != i) {
+            for (size_t k = 0; k < n; ++k) {
+                std::swap(temp(i, k), temp(pivot, k));
+            }
+            pivot_count++;
+        }
+
+        // Gauss-elimináció
+        for (size_t j = i + 1; j < n; ++j) {
+            T factor = temp(j, i) / temp(i, i);
+            for (size_t k = i + 1; k < n; ++k) {
+                temp(j, k) -= factor * temp(i, k);
+            }
+        }
+
+        // A determináns a főátló elemeinek szorzata
+        det *= temp(i, i);
     }
-    return det;
+
+    // Sorcserék miatti előjelváltás korrekciója
+    return (pivot_count % 2 == 0) ? det : -det;
 }
 
-// Inverse using adjugate method
+// Inverse using Gauss-Jordan method
 template<typename T>
 Matrix<T> InverseMatrix(const Matrix<T>& mat) {
     if (mat.rows() != mat.cols()) {
@@ -507,22 +541,53 @@ Matrix<T> InverseMatrix(const Matrix<T>& mat) {
     }
 
     size_t n = mat.rows();
-    T det = Determinant(mat);
-    if (det == T{}) {
-        throw std::runtime_error("Matrix is singular, no inverse exists.");
-    }
+    // Létrehozunk egy kiterjesztett mátrixot [A | I]
+    Matrix<T> augmented = mat;
+    Matrix<T> inverse = IdentityMatrix<T>(n);
 
-    Matrix<T> adj(n, n);
+    for (size_t i = 0; i < n; ++i) {
+        // Főelemkiválasztás (Pivoting) a numerikus stabilitásért
+        size_t pivot = i;
+        for (size_t j = i + 1; j < n; ++j) {
+            if (std::abs(augmented(j, i)) > std::abs(augmented(pivot, i))) {
+                pivot = j;
+            }
+        }
 
-    for (size_t r = 0; r < n; ++r) {
-        for (size_t c = 0; c < n; ++c) {
-            auto minor = mat.MinorMatrix(r, c);
-            T sign = ((r + c) % 2 == 0) ? 1 : -1;
-            adj(c, r) = sign * Determinant(minor); // note transpose for adjugate
+        // Ellenőrizzük, hogy szinguláris-e a mátrix
+        if (std::abs(augmented(pivot, i)) < 1e-9) {
+            throw std::runtime_error("Matrix is singular, no inverse exists.");
+        }
+
+        // Sorcsere mindkét mátrixban
+        if (pivot != i) {
+            for (size_t k = 0; k < n; ++k) {
+                std::swap(augmented(i, k), augmented(pivot, k));
+                std::swap(inverse(i, k), inverse(pivot, k));
+            }
+        }
+
+        // Normalizálás: a főátlón lévő elemet 1-re hozzuk
+        T divisor = augmented(i, i);
+        for (size_t k = 0; k < n; ++k) {
+            // A főátló előtti elemekkel már nem kell foglalkozni (azok 0-k)
+            augmented(i, k) /= divisor;
+            inverse(i, k) /= divisor;
+        }
+
+        // Eliminálás: a többi sorban nullázzuk az adott oszlopot
+        for (size_t j = 0; j < n; ++j) {
+            if (i != j) {
+                T factor = augmented(j, i);
+                for (size_t k = 0; k < n; ++k) {
+                    augmented(j, k) -= factor * augmented(i, k);
+                    inverse(j, k) -= factor * inverse(i, k);
+                }
+            }
         }
     }
 
-    return adj / det;
+    return inverse;
 }
 
 
